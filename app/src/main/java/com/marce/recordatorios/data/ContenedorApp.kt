@@ -69,6 +69,11 @@ object ContenedorApp {
         )
     }
 
+    /** Solo para la prueba de seguridad de la consigna 3. */
+    val pruebaSeguridad: PruebaSeguridad by lazy {
+        PruebaSeguridad(fuenteRemota, autenticacion::uidActual)
+    }
+
     val gestorSesion: GestorSesion by lazy {
         GestorSesion(autenticacion, baseDeDatos.recordatorioDao(), preferencias, alcanceApp)
     }

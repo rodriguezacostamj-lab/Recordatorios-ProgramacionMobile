@@ -110,6 +110,11 @@ fun AjustesContenido(
                 Text("Guardar un orden inválido")
             }
 
+            HorizontalDivider()
+
+            // Prueba pedida por la consigna 3: acceso a datos de otra cuenta
+            PruebaSeguridadSeccion()
+
             Text(
                 text = "Las preferencias se guardan con DataStore y se conservan al cerrar la app.",
                 style = MaterialTheme.typography.bodySmall,
