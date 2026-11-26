@@ -7,25 +7,25 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.marce.recordatorios.ui.ajustes.AjustesScreen
 import com.marce.recordatorios.ui.detalle.DetalleScreen
 import com.marce.recordatorios.ui.formulario.FormularioScreen
 import com.marce.recordatorios.ui.lista.ListaScreen
 
-/** Todas las rutas de la app en un solo lugar. */
 object Rutas {
     const val LISTA = "lista"
     const val CREAR = "crear"
+    const val AJUSTES = "ajustes"
     const val ARG_ID = "id"
     const val DETALLE = "detalle/{$ARG_ID}"
 
-    fun detalle(id: Int) = "detalle/$id"
+    fun detalle(id: String) = "detalle/$id"
 }
 
 @Composable
 fun NavegacionApp(
     navController: NavHostController = rememberNavController(),
 ) {
-    // Vuelve al listado sin crear una copia nueva y sin pasarse de largo
     val volverAlListado: () -> Unit = {
         navController.popBackStack(Rutas.LISTA, inclusive = false)
     }
@@ -34,7 +34,6 @@ fun NavegacionApp(
         navController = navController,
         startDestination = Rutas.LISTA,
     ) {
-        // ---------- Destino inicial: listado ----------
         composable(Rutas.LISTA) {
             ListaScreen(
                 onCrearRecordatorio = {
@@ -43,10 +42,12 @@ fun NavegacionApp(
                 onRecordatorioClick = { id ->
                     navController.navigate(Rutas.detalle(id)) { launchSingleTop = true }
                 },
+                onAjustes = {
+                    navController.navigate(Rutas.AJUSTES) { launchSingleTop = true }
+                },
             )
         }
 
-        // ---------- Crear recordatorio ----------
         composable(Rutas.CREAR) {
             FormularioScreen(
                 onGuardar = volverAlListado,
@@ -54,17 +55,16 @@ fun NavegacionApp(
             )
         }
 
-        // ---------- Detalle: recibe SOLO el id ----------
         composable(
             route = Rutas.DETALLE,
-            arguments = listOf(navArgument(Rutas.ARG_ID) { type = NavType.IntType }),
+            arguments = listOf(navArgument(Rutas.ARG_ID) { type = NavType.StringType }),
         ) { backStackEntry ->
-            val id = backStackEntry.arguments?.getInt(Rutas.ARG_ID) ?: return@composable
-            DetalleScreen(
-                id = id,
-                onVolver = volverAlListado,
-            )
+            val id = backStackEntry.arguments?.getString(Rutas.ARG_ID) ?: return@composable
+            DetalleScreen(id = id, onVolver = volverAlListado)
+        }
+
+        composable(Rutas.AJUSTES) {
+            AjustesScreen(onVolver = volverAlListado)
         }
     }
 }
-

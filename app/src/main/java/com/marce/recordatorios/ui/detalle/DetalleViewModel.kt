@@ -8,11 +8,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.marce.recordatorios.data.ContenedorApp
 import com.marce.recordatorios.data.RecordatorioRepository
 import com.marce.recordatorios.model.Recordatorio
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed interface DetalleUiState {
@@ -23,42 +25,38 @@ sealed interface DetalleUiState {
 
 class DetalleViewModel(
     private val repositorio: RecordatorioRepository,
-    private val id: Int,                       // solo recibe el identificador
+    private val id: String,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<DetalleUiState>(DetalleUiState.Cargando)
-    val uiState: StateFlow<DetalleUiState> = _uiState.asStateFlow()
+    /** Observa Room: si el registro cambia (completar, sincronizar), la pantalla se actualiza sola. */
+    val uiState: StateFlow<DetalleUiState> = repositorio.observarRecordatorio(id)
+        .map<Recordatorio?, DetalleUiState> { recordatorio ->
+            if (recordatorio != null) {
+                DetalleUiState.Encontrado(recordatorio)
+            } else {
+                DetalleUiState.Error("El recordatorio no existe o fue eliminado.")
+            }
+        }
+        .catch { emit(DetalleUiState.Error("No se pudo leer el recordatorio guardado.")) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetalleUiState.Cargando)
 
-    init {
-        cargar()
+    private val _eliminado = MutableStateFlow(false)
+    val eliminado: StateFlow<Boolean> = _eliminado.asStateFlow()
+
+    fun onCambiarCompletado(completado: Boolean) {
+        viewModelScope.launch { repositorio.cambiarCompletado(id, completado) }
     }
 
-    fun cargar() {
+    fun onEliminar() {
         viewModelScope.launch {
-            _uiState.update { DetalleUiState.Cargando }
-            val nuevoEstado = try {
-                val recordatorio = repositorio.obtenerPorId(id)
-                if (recordatorio != null) {
-                    DetalleUiState.Encontrado(recordatorio)
-                } else {
-                    DetalleUiState.Error("No se encontró el recordatorio #$id.")
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                DetalleUiState.Error(e.message ?: "No se pudo cargar el recordatorio.")
-            }
-            _uiState.update { nuevoEstado }
+            repositorio.eliminar(id)
+            _eliminado.value = true
         }
     }
 
-    fun onReintentar() = cargar()
-
     companion object {
-        /** Como necesita el id, la fábrica es una función que lo recibe. */
-        fun factory(id: Int): ViewModelProvider.Factory = viewModelFactory {
+        fun factory(id: String): ViewModelProvider.Factory = viewModelFactory {
             initializer { DetalleViewModel(ContenedorApp.repositorio, id) }
         }
     }
 }
-

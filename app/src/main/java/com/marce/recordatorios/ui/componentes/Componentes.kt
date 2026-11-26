@@ -19,10 +19,13 @@ import androidx.compose.ui.unit.dp
 import com.marce.recordatorios.data.DatosSimulados
 import com.marce.recordatorios.model.Categoria
 import com.marce.recordatorios.model.Estado
+import com.marce.recordatorios.model.EstadoSync
 import com.marce.recordatorios.model.Prioridad
 import com.marce.recordatorios.model.Recordatorio
 
-
+// =====================================================================
+// 1. TARJETA DE UN RECORDATORIO
+// =====================================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TarjetaRecordatorio(
@@ -55,12 +58,20 @@ fun TarjetaRecordatorio(
                     Etiqueta("Prioridad ${recordatorio.prioridad.etiqueta}", colorPrioridad(recordatorio.prioridad))
                     Etiqueta(recordatorio.estado.etiqueta, colorEstado(recordatorio.estado))
                 }
+                // Estado de sincronización: con texto y símbolo, no solo color
+                Text(
+                    text = textoSync(recordatorio.estadoSync),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorSync(recordatorio.estadoSync),
+                )
             }
         }
     }
 }
 
-
+// =====================================================================
+// 2. ETIQUETA DE COLOR
+// =====================================================================
 @Composable
 fun Etiqueta(
     texto: String,
@@ -78,7 +89,9 @@ fun Etiqueta(
     )
 }
 
-
+// =====================================================================
+// 3. MENSAJE DE ESTADO: carga, vacío o error
+// =====================================================================
 @Composable
 fun MensajeEstado(
     mensaje: String,
@@ -112,7 +125,9 @@ fun MensajeEstado(
     }
 }
 
-
+// =====================================================================
+// 4. CAMPO DE TEXTO CONTROLADO
+// =====================================================================
 @Composable
 fun CampoTexto(
     valor: String,
@@ -134,7 +149,6 @@ fun CampoTexto(
         supportingText = if (error != null || textoAyuda != null) {
             {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    // El "⚠" y el texto hacen que el error no dependa solo del color
                     Text(
                         text = error?.let { "⚠ $it" } ?: "",
                         modifier = Modifier.weight(1f),
@@ -145,11 +159,13 @@ fun CampoTexto(
         } else null,
         modifier = modifier
             .fillMaxWidth()
-            .semantics { if (error != null) error(error) },   // lectores de pantalla
+            .semantics { if (error != null) error(error) },
     )
 }
 
-
+// =====================================================================
+// 5. SELECTOR DE OPCIONES CONTROLADO
+// =====================================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun <T> SelectorOpciones(
@@ -188,7 +204,9 @@ fun <T> SelectorOpciones(
     }
 }
 
-
+// =====================================================================
+// COLORES Y TEXTOS
+// =====================================================================
 fun colorCategoria(categoria: Categoria): Color =
     DatosSimulados.coloresPorCategoria[categoria] ?: Color.Gray
 
@@ -201,4 +219,18 @@ fun colorPrioridad(prioridad: Prioridad): Color = when (prioridad) {
 fun colorEstado(estado: Estado): Color = when (estado) {
     Estado.Pendiente -> Color(0xFF1565C0)
     is Estado.Completado -> Color(0xFF2E7D32)
+}
+
+fun textoSync(estado: EstadoSync): String = when (estado) {
+    EstadoSync.SINCRONIZADO -> "✓ Sincronizado"
+    EstadoSync.PENDIENTE -> "⏳ Pendiente de sincronizar"
+    EstadoSync.PENDIENTE_BORRADO -> "⏳ Eliminación pendiente"
+    EstadoSync.ERROR -> "⚠ Error al sincronizar · se reintentará"
+    EstadoSync.RECHAZADO -> "✕ Rechazado por el servidor"
+}
+
+fun colorSync(estado: EstadoSync): Color = when (estado) {
+    EstadoSync.SINCRONIZADO -> Color(0xFF2E7D32)
+    EstadoSync.PENDIENTE, EstadoSync.PENDIENTE_BORRADO -> Color(0xFFF57C00)
+    EstadoSync.ERROR, EstadoSync.RECHAZADO -> Color(0xFFD32F2F)
 }

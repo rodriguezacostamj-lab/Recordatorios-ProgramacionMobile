@@ -11,58 +11,58 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.marce.recordatorios.data.DatosSimulados
-import com.marce.recordatorios.data.ModoSimulacion
+import com.marce.recordatorios.data.remoto.ModoServidor
 import com.marce.recordatorios.ui.componentes.MensajeEstado
 import com.marce.recordatorios.ui.componentes.TarjetaRecordatorio
 import com.marce.recordatorios.ui.theme.RecordatoriosTheme
 
-
 @Composable
 fun ListaScreen(
     onCrearRecordatorio: () -> Unit,
-    onRecordatorioClick: (Int) -> Unit,
+    onRecordatorioClick: (String) -> Unit,
+    onAjustes: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ListaViewModel = viewModel(factory = ListaViewModel.Factory),
 ) {
-
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val modoSimulacion by viewModel.modoSimulacion.collectAsStateWithLifecycle()
-
-
-    LaunchedEffect(Unit) { viewModel.cargar() }
 
     ListaContenido(
         uiState = uiState,
-        modoSimulacion = modoSimulacion,
         onCrearRecordatorio = onCrearRecordatorio,
         onRecordatorioClick = onRecordatorioClick,
+        onAjustes = onAjustes,
+        onSincronizar = viewModel::onSincronizar,
         onReintentar = viewModel::onReintentar,
-        onModoSimulacionChange = viewModel::onModoSimulacionChange,
+        onModoServidorChange = viewModel::onModoServidorChange,
         modifier = modifier,
     )
 }
-
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListaContenido(
     uiState: ListaUiState,
-    modoSimulacion: ModoSimulacion,
     onCrearRecordatorio: () -> Unit,
-    onRecordatorioClick: (Int) -> Unit,
+    onRecordatorioClick: (String) -> Unit,
+    onAjustes: () -> Unit,
+    onSincronizar: () -> Unit,
     onReintentar: () -> Unit,
-    onModoSimulacionChange: (ModoSimulacion) -> Unit,
+    onModoServidorChange: (ModoServidor) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text("Mis recordatorios") },
+                title = { Text("Recordatorios") },
                 actions = {
-                    MenuSimulacion(
-                        modoActual = modoSimulacion,
-                        onModoChange = onModoSimulacionChange,
+                    TextButton(onClick = onSincronizar, enabled = !uiState.sincronizando) {
+                        Text("Sincronizar")
+                    }
+                    MenuOpciones(
+                        modoActual = uiState.modoServidor,
+                        onAjustes = onAjustes,
+                        onModoServidorChange = onModoServidorChange,
                     )
                 },
             )
@@ -73,68 +73,125 @@ fun ListaContenido(
             }
         },
     ) { innerPadding ->
-        val contenidoModifier = Modifier.padding(innerPadding)
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize(),
+        ) {
+            BarraSincronizacion(uiState)
 
-
-        when (uiState) {
-            ListaUiState.Cargando -> MensajeEstado(
-                mensaje = "Cargando recordatorios…",
-                modifier = contenidoModifier,
-                cargando = true,
-            )
-
-            ListaUiState.Vacio -> MensajeEstado(
-                mensaje = "Todavía no tenés recordatorios.",
-                modifier = contenidoModifier,
-                textoAccion = "Crear recordatorio",
-                onAccion = onCrearRecordatorio,
-            )
-
-            is ListaUiState.Error -> MensajeEstado(
-                mensaje = uiState.mensaje,
-                modifier = contenidoModifier,
-                textoAccion = "Reintentar",
-                onAccion = onReintentar,
-            )
-
-            is ListaUiState.ConDatos -> LazyColumn(
-                modifier = contenidoModifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(uiState.recordatorios, key = { it.id }) { recordatorio ->
-                    TarjetaRecordatorio(
-                        recordatorio = recordatorio,
-                        onClick = { onRecordatorioClick(recordatorio.id) },
+            Box(modifier = Modifier.weight(1f)) {
+                when (val contenido = uiState.contenido) {
+                    ContenidoLista.Cargando -> MensajeEstado(
+                        mensaje = "Cargando recordatorios…",
+                        cargando = true,
                     )
+
+                    ContenidoLista.Vacio -> MensajeEstado(
+                        mensaje = "Todavía no tenés recordatorios.",
+                        textoAccion = "Crear recordatorio",
+                        onAccion = onCrearRecordatorio,
+                    )
+
+                    is ContenidoLista.Error -> MensajeEstado(
+                        mensaje = contenido.mensaje,
+                        textoAccion = "Reintentar",
+                        onAccion = onReintentar,
+                    )
+
+                    is ContenidoLista.ConDatos -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(contenido.recordatorios, key = { it.id }) { recordatorio ->
+                            TarjetaRecordatorio(
+                                recordatorio = recordatorio,
+                                onClick = { onRecordatorioClick(recordatorio.id) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-
+/** Avisos de red y sincronización. Se muestran SOBRE la lista, nunca en su lugar. */
 @Composable
-private fun MenuSimulacion(
-    modoActual: ModoSimulacion,
-    onModoChange: (ModoSimulacion) -> Unit,
+private fun BarraSincronizacion(uiState: ListaUiState) {
+    val mensajes = buildList {
+        if (!uiState.enLinea) add("Sin conexión · los cambios se guardan en el dispositivo")
+        if (uiState.sincronizando) {
+            add("Sincronizando con el servidor…")
+        } else if (uiState.enLinea) {
+            uiState.mensajeSync?.let { add(it) }   // sin red, el último resultado ya no es actual
+        }
+        if (uiState.cambiosPendientes > 0) {
+            add("${uiState.cambiosPendientes} cambio(s) pendiente(s) de sincronizar")
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (uiState.sincronizando) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        if (mensajes.isNotEmpty()) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    mensajes.forEach { mensaje ->
+                        Text(
+                            text = mensaje,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Menú ⋮ con Ajustes y la simulación del servidor (para las pruebas). */
+@Composable
+private fun MenuOpciones(
+    modoActual: ModoServidor,
+    onAjustes: () -> Unit,
+    onModoServidorChange: (ModoServidor) -> Unit,
 ) {
-    var expandido by remember { mutableStateOf(false) }   // estado visual local del menú
+    var expandido by remember { mutableStateOf(false) }
 
     Box {
         TextButton(onClick = { expandido = true }) {
-            Text("Simular")
+            Text("⋮")
         }
         DropdownMenu(
             expanded = expandido,
             onDismissRequest = { expandido = false },
         ) {
-            ModoSimulacion.entries.forEach { modo ->
+            DropdownMenuItem(
+                text = { Text("Ajustes") },
+                onClick = {
+                    expandido = false
+                    onAjustes()
+                },
+            )
+            HorizontalDivider()
+            Text(
+                text = "Simular servidor",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            ModoServidor.entries.forEach { modo ->
                 DropdownMenuItem(
                     text = { Text((if (modo == modoActual) "✓ " else "") + modo.descripcion) },
                     onClick = {
                         expandido = false
-                        onModoChange(modo)
+                        onModoServidorChange(modo)
                     },
                 )
             }
@@ -142,19 +199,22 @@ private fun MenuSimulacion(
     }
 }
 
-
 @Preview(showBackground = true)
 @Composable
 fun ListaContenidoPreview() {
     RecordatoriosTheme {
         ListaContenido(
-            uiState = ListaUiState.ConDatos(DatosSimulados.recordatorios),
-            modoSimulacion = ModoSimulacion.NORMAL,
+            uiState = ListaUiState(
+                contenido = ContenidoLista.ConDatos(DatosSimulados.recordatorios),
+                cambiosPendientes = 1,
+                mensajeSync = "✓ Datos sincronizados con el servidor",
+            ),
             onCrearRecordatorio = {},
             onRecordatorioClick = {},
+            onAjustes = {},
+            onSincronizar = {},
             onReintentar = {},
-            onModoSimulacionChange = {},
+            onModoServidorChange = {},
         )
     }
 }
-

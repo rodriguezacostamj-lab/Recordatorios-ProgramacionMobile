@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -20,40 +21,42 @@ import com.marce.recordatorios.ui.componentes.MensajeEstado
 import com.marce.recordatorios.ui.componentes.colorCategoria
 import com.marce.recordatorios.ui.componentes.colorEstado
 import com.marce.recordatorios.ui.componentes.colorPrioridad
+import com.marce.recordatorios.ui.componentes.textoSync
 import com.marce.recordatorios.ui.theme.RecordatoriosTheme
 import java.time.format.DateTimeFormatter
 
 private val formatoFecha = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
-
-// PANTALLA CON ESTADO
-
 @Composable
 fun DetalleScreen(
-    id: Int,
+    id: String,
     onVolver: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DetalleViewModel = viewModel(factory = DetalleViewModel.factory(id)),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val eliminado by viewModel.eliminado.collectAsStateWithLifecycle()
+
+    LaunchedEffect(eliminado) {
+        if (eliminado) onVolver()
+    }
 
     DetalleContenido(
         uiState = uiState,
         onVolver = onVolver,
-        onReintentar = viewModel::onReintentar,
+        onCambiarCompletado = viewModel::onCambiarCompletado,
+        onEliminar = viewModel::onEliminar,
         modifier = modifier,
     )
 }
-
-
-// PANTALLA SIN ESTADO
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetalleContenido(
     uiState: DetalleUiState,
     onVolver: () -> Unit,
-    onReintentar: () -> Unit,
+    onCambiarCompletado: (Boolean) -> Unit,
+    onEliminar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -61,9 +64,7 @@ fun DetalleContenido(
         topBar = {
             TopAppBar(
                 title = { Text("Detalle") },
-                navigationIcon = {
-                    TextButton(onClick = onVolver) { Text("←") }
-                },
+                navigationIcon = { TextButton(onClick = onVolver) { Text("←") } },
             )
         },
     ) { innerPadding ->
@@ -79,12 +80,14 @@ fun DetalleContenido(
             is DetalleUiState.Error -> MensajeEstado(
                 mensaje = uiState.mensaje,
                 modifier = contenidoModifier,
-                textoAccion = "Reintentar",
-                onAccion = onReintentar,
+                textoAccion = "Volver al listado",
+                onAccion = onVolver,
             )
 
             is DetalleUiState.Encontrado -> DetalleRecordatorio(
                 recordatorio = uiState.recordatorio,
+                onCambiarCompletado = onCambiarCompletado,
+                onEliminar = onEliminar,
                 onVolver = onVolver,
                 modifier = contenidoModifier,
             )
@@ -92,12 +95,11 @@ fun DetalleContenido(
     }
 }
 
-
-// INFORMACIÓN COMPLETA DEL RECORDATORIO
-
 @Composable
 fun DetalleRecordatorio(
     recordatorio: Recordatorio,
+    onCambiarCompletado: (Boolean) -> Unit,
+    onEliminar: () -> Unit,
     onVolver: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -135,12 +137,27 @@ fun DetalleRecordatorio(
                         is Estado.Completado -> "Completado el ${estado.fecha.format(formatoFecha)}"
                     },
                 )
-                FilaDato(
-                    "Fecha límite",
-                    recordatorio.fechaLimite?.format(formatoFecha) ?: "Sin fecha límite",
-                )
-                FilaDato("Identificador", "#${recordatorio.id}")
+                FilaDato("Fecha límite", recordatorio.fechaLimite?.format(formatoFecha) ?: "Sin fecha límite")
+                FilaDato("Sincronización", textoSync(recordatorio.estadoSync))
+                FilaDato("Identificador", recordatorio.id)
             }
+        }
+
+        // Modificar
+        Button(
+            onClick = { onCambiarCompletado(!recordatorio.estaCompletado) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (recordatorio.estaCompletado) "Marcar como pendiente" else "Marcar como completado")
+        }
+
+        // Eliminar
+        OutlinedButton(
+            onClick = onEliminar,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Eliminar recordatorio")
         }
 
         OutlinedButton(onClick = onVolver, modifier = Modifier.fillMaxWidth()) {
@@ -161,7 +178,6 @@ private fun FilaDato(etiqueta: String, valor: String) {
     }
 }
 
-
 @Preview(showBackground = true)
 @Composable
 fun DetalleContenidoPreview() {
@@ -169,8 +185,8 @@ fun DetalleContenidoPreview() {
         DetalleContenido(
             uiState = DetalleUiState.Encontrado(DatosSimulados.recordatorios.first()),
             onVolver = {},
-            onReintentar = {},
+            onCambiarCompletado = {},
+            onEliminar = {},
         )
     }
 }
-
