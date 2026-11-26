@@ -2,7 +2,7 @@ package com.marce.recordatorios.data
 
 import com.marce.recordatorios.data.local.RecordatorioDao
 import com.marce.recordatorios.data.local.RecordatorioEntity
-import com.marce.recordatorios.data.remoto.RecordatorioRemoteDataSource
+import com.marce.recordatorios.data.remoto.FuenteRemotaRecordatorios
 import com.marce.recordatorios.data.remoto.ResultadoRemoto
 import com.marce.recordatorios.model.Categoria
 import com.marce.recordatorios.model.EstadoSync
@@ -16,11 +16,13 @@ import java.util.UUID
 
 /**
  * Local-first: Room es la fuente de verdad para la interfaz.
- * El servidor solo actualiza Room; la interfaz nunca lee de la red.
+ * Firestore solo actualiza Room; la interfaz nunca lee de la nube.
+ * Todas las operaciones remotas van asociadas al uid de la sesión activa.
  */
 class RecordatorioRepositoryLocalFirst(
     private val dao: RecordatorioDao,
-    private val remoto: RecordatorioRemoteDataSource,
+    private val remoto: FuenteRemotaRecordatorios,
+    private val uidActual: () -> String?,
 ) : RecordatorioRepository {
 
     private val mutexSync = Mutex()
@@ -48,7 +50,7 @@ class RecordatorioRepositoryLocalFirst(
         prioridad: Prioridad,
     ): Recordatorio {
         val nuevo = RecordatorioEntity(
-            id = UUID.randomUUID().toString(),      // id estable: se genera UNA vez, acá
+            id = UUID.randomUUID().toString(),      // id estable: el mismo en Room y en Firestore
             titulo = titulo,
             descripcion = descripcion,
             categoria = categoria.nombre,
@@ -75,15 +77,17 @@ class RecordatorioRepositoryLocalFirst(
     // ===================== SINCRONIZACIÓN =====================
 
     override suspend fun sincronizar(): ResultadoSync {
+        val uid = uidActual() ?: return ResultadoSync.SinSesion
         if (!mutexSync.tryLock()) return ResultadoSync.YaEnCurso   // nunca dos a la vez
         try {
             var rechazados = 0
             // 1) Subir los cambios locales pendientes
             for (local in dao.buscarPendientesDeSincronizar()) {
+                if (!sesionVigente(uid)) return ResultadoSync.SinSesion
                 val paso = if (local.estadoSync == EstadoSync.PENDIENTE_BORRADO.name) {
-                    subirBorrado(local)
+                    subirBorrado(uid, local)
                 } else {
-                    subirCambio(local)
+                    subirCambio(uid, local)
                 }
                 when (paso) {
                     Paso.Ok -> Unit
@@ -91,19 +95,22 @@ class RecordatorioRepositoryLocalFirst(
                     is Paso.Cortar -> return paso.resultado
                 }
             }
-            // 2) Bajar los cambios del servidor
-            return bajarCambiosRemotos(rechazados)
+            // 2) Bajar los recordatorios de esta cuenta
+            return bajarCambiosRemotos(uid, rechazados)
         } finally {
             mutexSync.unlock()
         }
     }
 
-    private suspend fun subirCambio(local: RecordatorioEntity): Paso =
-        when (val resultado = remoto.guardar(local.aDto())) {
+    /** Si la sesión cambió durante la sincronización, no se escribe nada en Room. */
+    private fun sesionVigente(uid: String): Boolean = uidActual() == uid
+
+    private suspend fun subirCambio(uid: String, local: RecordatorioEntity): Paso =
+        when (val resultado = remoto.guardar(uid, local.aDto())) {
             is ResultadoRemoto.Exito -> {
                 // Solo se marca como sincronizado si no cambió mientras se enviaba
                 val actual = dao.buscarPorId(local.id)
-                if (actual != null && actual.actualizadoEn == local.actualizadoEn) {
+                if (sesionVigente(uid) && actual != null && actual.actualizadoEn == local.actualizadoEn) {
                     dao.guardar(resultado.datos.aEntity(EstadoSync.SINCRONIZADO))
                 }
                 Paso.Ok
@@ -119,15 +126,15 @@ class RecordatorioRepositoryLocalFirst(
             }
         }
 
-    private suspend fun subirBorrado(local: RecordatorioEntity): Paso =
-        when (val resultado = remoto.eliminar(local.id)) {
+    private suspend fun subirBorrado(uid: String, local: RecordatorioEntity): Paso =
+        when (val resultado = remoto.eliminar(uid, local.id)) {
             is ResultadoRemoto.Exito -> {
                 dao.eliminarDefinitivo(local.id)
                 Paso.Ok
             }
             is ResultadoRemoto.SolicitudInvalida ->
                 if (resultado.codigo == 404) {
-                    dao.eliminarDefinitivo(local.id)       // ya no existía en el servidor
+                    dao.eliminarDefinitivo(local.id)       // ya no existía en la nube
                     Paso.Ok
                 } else {
                     dao.actualizarEstadoSync(local.id, EstadoSync.RECHAZADO.name)
@@ -136,19 +143,23 @@ class RecordatorioRepositoryLocalFirst(
             else -> Paso.Cortar(resultado.aResultadoSync())  // sigue como PENDIENTE_BORRADO
         }
 
-    private suspend fun bajarCambiosRemotos(rechazados: Int): ResultadoSync =
-        when (val resultado = remoto.obtenerTodos()) {
+    private suspend fun bajarCambiosRemotos(uid: String, rechazados: Int): ResultadoSync =
+        when (val resultado = remoto.obtenerTodos(uid)) {
             is ResultadoRemoto.Exito -> {
-                // No se pisan cambios locales que todavía no se enviaron
-                val aGuardar = resultado.datos.filter { dto ->
-                    val local = dao.buscarPorId(dto.id)
-                    local == null || local.estadoSync == EstadoSync.SINCRONIZADO.name
-                }.map { it.aEntity() }
-                dao.guardarTodos(aGuardar)                   // upsert por id: nunca duplica
-                if (rechazados > 0) {
-                    ResultadoSync.ErrorPermanente("El servidor rechazó $rechazados recordatorio(s).")
+                if (!sesionVigente(uid)) {
+                    ResultadoSync.SinSesion
                 } else {
-                    ResultadoSync.Exito
+                    // No se pisan cambios locales que todavía no se enviaron
+                    val aGuardar = resultado.datos.filter { dto ->
+                        val local = dao.buscarPorId(dto.id)
+                        local == null || local.estadoSync == EstadoSync.SINCRONIZADO.name
+                    }.map { it.aEntity() }
+                    dao.guardarTodos(aGuardar)               // upsert por id: nunca duplica
+                    if (rechazados > 0) {
+                        ResultadoSync.ErrorPermanente("La nube rechazó $rechazados recordatorio(s).")
+                    } else {
+                        ResultadoSync.Exito
+                    }
                 }
             }
             else -> resultado.aResultadoSync()
@@ -162,12 +173,14 @@ private sealed interface Paso {
     data class Cortar(val resultado: ResultadoSync) : Paso
 }
 
-/** Traduce el resultado HTTP a un resultado de sincronización. */
+/** Traduce el resultado remoto a un resultado de sincronización. */
 private fun ResultadoRemoto<*>.aResultadoSync(): ResultadoSync = when (this) {
     is ResultadoRemoto.Exito -> ResultadoSync.Exito
     ResultadoRemoto.SinConexion -> ResultadoSync.SinConexion
-    ResultadoRemoto.Timeout -> ResultadoSync.ErrorReintentable("El servidor no respondió a tiempo (timeout).")
-    is ResultadoRemoto.ErrorServidor -> ResultadoSync.ErrorReintentable("Error del servidor ($codigo).")
-    is ResultadoRemoto.SolicitudInvalida -> ResultadoSync.ErrorPermanente("El servidor rechazó la solicitud ($codigo).")
-    is ResultadoRemoto.DatosInvalidos -> ResultadoSync.ErrorReintentable("La respuesta del servidor no es válida.")
+    ResultadoRemoto.Timeout -> ResultadoSync.ErrorReintentable("La nube no respondió a tiempo.")
+    is ResultadoRemoto.ErrorServidor -> ResultadoSync.ErrorReintentable("Error del servicio en la nube.")
+    is ResultadoRemoto.SolicitudInvalida -> ResultadoSync.ErrorPermanente(
+        if (codigo == 401 || codigo == 403) "Acceso denegado por las reglas de seguridad." else "La nube rechazó la operación."
+    )
+    is ResultadoRemoto.DatosInvalidos -> ResultadoSync.ErrorReintentable("La respuesta de la nube no es válida.")
 }

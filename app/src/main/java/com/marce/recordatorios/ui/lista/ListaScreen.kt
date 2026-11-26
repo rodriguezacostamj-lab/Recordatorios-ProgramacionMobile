@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.marce.recordatorios.data.DatosSimulados
-import com.marce.recordatorios.data.remoto.ModoServidor
 import com.marce.recordatorios.ui.componentes.MensajeEstado
 import com.marce.recordatorios.ui.componentes.TarjetaRecordatorio
 import com.marce.recordatorios.ui.theme.RecordatoriosTheme
@@ -33,7 +32,9 @@ fun ListaScreen(
         onAjustes = onAjustes,
         onSincronizar = viewModel::onSincronizar,
         onReintentar = viewModel::onReintentar,
-        onModoServidorChange = viewModel::onModoServidorChange,
+        onCerrarSesion = viewModel::onCerrarSesion,
+        onConfirmarCierreSesion = viewModel::onConfirmarCierreSesion,
+        onCancelarCierreSesion = viewModel::onCancelarCierreSesion,
         modifier = modifier,
     )
 }
@@ -47,7 +48,9 @@ fun ListaContenido(
     onAjustes: () -> Unit,
     onSincronizar: () -> Unit,
     onReintentar: () -> Unit,
-    onModoServidorChange: (ModoServidor) -> Unit,
+    onCerrarSesion: () -> Unit,
+    onConfirmarCierreSesion: () -> Unit,
+    onCancelarCierreSesion: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -60,9 +63,9 @@ fun ListaContenido(
                         Text("Sincronizar")
                     }
                     MenuOpciones(
-                        modoActual = uiState.modoServidor,
+                        emailUsuario = uiState.emailUsuario,
                         onAjustes = onAjustes,
-                        onModoServidorChange = onModoServidorChange,
+                        onCerrarSesion = onCerrarSesion,
                     )
                 },
             )
@@ -115,6 +118,25 @@ fun ListaContenido(
             }
         }
     }
+
+    if (uiState.confirmarCierreSesion) {
+        AlertDialog(
+            onDismissRequest = onCancelarCierreSesion,
+            title = { Text("¿Cerrar sesión?") },
+            text = {
+                Text(
+                    "Hay ${uiState.cambiosPendientes} cambio(s) que todavía no se sincronizaron con la nube. " +
+                        "Si cerrás sesión ahora, se van a perder."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmarCierreSesion) { Text("Cerrar sesión igual") }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelarCierreSesion) { Text("Cancelar") }
+            },
+        )
+    }
 }
 
 /** Avisos de red y sincronización. Se muestran SOBRE la lista, nunca en su lugar. */
@@ -123,7 +145,7 @@ private fun BarraSincronizacion(uiState: ListaUiState) {
     val mensajes = buildList {
         if (!uiState.enLinea) add("Sin conexión · los cambios se guardan en el dispositivo")
         if (uiState.sincronizando) {
-            add("Sincronizando con el servidor…")
+            add("Sincronizando con la nube…")
         } else if (uiState.enLinea) {
             uiState.mensajeSync?.let { add(it) }   // sin red, el último resultado ya no es actual
         }
@@ -155,12 +177,12 @@ private fun BarraSincronizacion(uiState: ListaUiState) {
     }
 }
 
-/** Menú ⋮ con Ajustes y la simulación del servidor (para las pruebas). */
+/** Menú ⋮ con la cuenta, Ajustes y Cerrar sesión. */
 @Composable
 private fun MenuOpciones(
-    modoActual: ModoServidor,
+    emailUsuario: String?,
     onAjustes: () -> Unit,
-    onModoServidorChange: (ModoServidor) -> Unit,
+    onCerrarSesion: () -> Unit,
 ) {
     var expandido by remember { mutableStateOf(false) }
 
@@ -172,6 +194,15 @@ private fun MenuOpciones(
             expanded = expandido,
             onDismissRequest = { expandido = false },
         ) {
+            if (emailUsuario != null) {
+                Text(
+                    text = emailUsuario,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+                HorizontalDivider()
+            }
             DropdownMenuItem(
                 text = { Text("Ajustes") },
                 onClick = {
@@ -179,22 +210,13 @@ private fun MenuOpciones(
                     onAjustes()
                 },
             )
-            HorizontalDivider()
-            Text(
-                text = "Simular servidor",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            DropdownMenuItem(
+                text = { Text("Cerrar sesión") },
+                onClick = {
+                    expandido = false
+                    onCerrarSesion()
+                },
             )
-            ModoServidor.entries.forEach { modo ->
-                DropdownMenuItem(
-                    text = { Text((if (modo == modoActual) "✓ " else "") + modo.descripcion) },
-                    onClick = {
-                        expandido = false
-                        onModoServidorChange(modo)
-                    },
-                )
-            }
         }
     }
 }
@@ -207,14 +229,17 @@ fun ListaContenidoPreview() {
             uiState = ListaUiState(
                 contenido = ContenidoLista.ConDatos(DatosSimulados.recordatorios),
                 cambiosPendientes = 1,
-                mensajeSync = "✓ Datos sincronizados con el servidor",
+                mensajeSync = "✓ Datos sincronizados con la nube",
+                emailUsuario = "marce@ejemplo.com",
             ),
             onCrearRecordatorio = {},
             onRecordatorioClick = {},
             onAjustes = {},
             onSincronizar = {},
             onReintentar = {},
-            onModoServidorChange = {},
+            onCerrarSesion = {},
+            onConfirmarCierreSesion = {},
+            onCancelarCierreSesion = {},
         )
     }
 }

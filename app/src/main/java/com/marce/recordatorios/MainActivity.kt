@@ -10,7 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.marce.recordatorios.data.ContenedorApp
 import com.marce.recordatorios.data.preferencias.Preferencias
 import com.marce.recordatorios.data.preferencias.Tema
-import com.marce.recordatorios.ui.navegacion.NavegacionApp
+import com.marce.recordatorios.ui.navegacion.RaizApp
 import com.marce.recordatorios.ui.theme.RecordatoriosTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
             }
 
             RecordatoriosTheme(darkTheme = temaOscuro) {
-                NavegacionApp()
+                RaizApp()
             }
         }
     }

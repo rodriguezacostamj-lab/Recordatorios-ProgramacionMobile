@@ -5,7 +5,7 @@ import com.marce.recordatorios.model.Prioridad
 import com.marce.recordatorios.model.Recordatorio
 import kotlinx.coroutines.flow.Flow
 
-/** El puerto. Los ViewModels dependen de esto, no de Room ni de Retrofit. */
+/** El puerto. Los ViewModels dependen de esto, no de Room ni de Firebase. */
 interface RecordatorioRepository {
 
     // Lecturas observables: siempre desde Room
@@ -24,7 +24,7 @@ interface RecordatorioRepository {
     suspend fun cambiarCompletado(id: String, completado: Boolean)
     suspend fun eliminar(id: String)
 
-    // Coordinación con el servidor
+    // Coordinación con la nube
     suspend fun sincronizar(): ResultadoSync
 }
 
@@ -33,6 +33,7 @@ sealed interface ResultadoSync {
     data object Exito : ResultadoSync
     data object YaEnCurso : ResultadoSync
     data object SinConexion : ResultadoSync
-    data class ErrorReintentable(val mensaje: String) : ResultadoSync   // timeout, 5xx
-    data class ErrorPermanente(val mensaje: String) : ResultadoSync     // 4xx
+    data object SinSesion : ResultadoSync
+    data class ErrorReintentable(val mensaje: String) : ResultadoSync   // timeout, error del servicio
+    data class ErrorPermanente(val mensaje: String) : ResultadoSync     // permiso denegado, datos inválidos
 }

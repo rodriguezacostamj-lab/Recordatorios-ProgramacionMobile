@@ -60,4 +60,8 @@ interface RecordatorioDao {
 
     @Query("DELETE FROM recordatorios WHERE id = :id")
     suspend fun eliminarDefinitivo(id: String)
+
+    /** Al cerrar sesión o cambiar de cuenta: no quedan datos de la cuenta anterior. */
+    @Query("DELETE FROM recordatorios")
+    suspend fun borrarTodo()
 }
