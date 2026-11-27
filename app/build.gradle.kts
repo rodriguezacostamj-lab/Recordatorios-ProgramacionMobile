@@ -49,9 +49,11 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
+            // La optimización parcial de R8 (solo algunos paquetes) rompía la release:
+            // IllegalAccessError entre clases de kotlin.* optimizadas y clases sin optimizar.
+            // Se desactiva para esta versión candidata; queda como mejora pendiente.
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
             signingConfig = signingConfigs.getByName("release")
         }
