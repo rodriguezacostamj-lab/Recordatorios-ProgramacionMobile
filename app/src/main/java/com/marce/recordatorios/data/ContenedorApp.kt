@@ -2,18 +2,22 @@ package com.marce.recordatorios.data
 
 import android.content.Context
 import android.util.Log
-import com.marce.recordatorios.BuildConfig
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import com.marce.recordatorios.data.auth.AutenticacionRepository
+import com.marce.recordatorios.data.auth.FirebaseAutenticacionRepository
+import com.marce.recordatorios.data.auth.GestorSesion
 import com.marce.recordatorios.data.local.AppDatabase
 import com.marce.recordatorios.data.preferencias.PreferenciasRepository
 import com.marce.recordatorios.data.preferencias.dataStorePreferencias
-import com.marce.recordatorios.data.remoto.ClienteHttp
-import com.marce.recordatorios.data.remoto.RecordatorioRemoteDataSource
-import com.marce.recordatorios.data.remoto.ServidorSimulado
+import com.marce.recordatorios.data.remoto.FirestoreFuenteRemota
+import com.marce.recordatorios.data.remoto.FuenteRemotaRecordatorios
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import java.io.File
 
 /** Crea UNA instancia de cada pieza y la comparte con toda la app. */
 object ContenedorApp {
@@ -23,7 +27,7 @@ object ContenedorApp {
     /** Alcance de toda la app: la sincronización no depende de qué pantalla esté abierta. */
     private val alcanceApp = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
-                CoroutineExceptionHandler { _, e -> Log.e("App", "Error no controlado", e) }
+            CoroutineExceptionHandler { _, e -> Log.e("App", "Error no controlado", e) }
     )
 
     fun inicializar(context: Context) {
@@ -31,6 +35,7 @@ object ContenedorApp {
         sincronizador.iniciar()
     }
 
+    // ---------- Local ----------
     val preferencias: PreferenciasRepository by lazy {
         PreferenciasRepository(appContext.dataStorePreferencias)
     }
@@ -39,32 +44,41 @@ object ContenedorApp {
 
     val conectividad: ConectividadObserver by lazy { ConectividadObserver(appContext) }
 
-    private val moshi by lazy { ClienteHttp.crearMoshi() }
+    // ---------- Firebase ----------
+    val autenticacion: AutenticacionRepository by lazy {
+        FirebaseAutenticacionRepository(FirebaseAuth.getInstance())
+    }
 
-    val servidorSimulado: ServidorSimulado? by lazy {
-        if (BuildConfig.API_SIMULADA) {
-            ServidorSimulado(
-                archivo = File(appContext.filesDir, "servidor_simulado.json"),
-                moshi = moshi,
-                hayRedReal = conectividad::hayConexion,
-            )
-        } else {
-            null
+    private val firestore: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance().apply {
+            // Caché solo en memoria: la persistencia local la maneja Room, no Firestore
+            firestoreSettings = FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
+                .build()
         }
     }
 
-    val remoto: RecordatorioRemoteDataSource by lazy {
-        RecordatorioRemoteDataSource(
-            ClienteHttp.crearApi(BuildConfig.API_BASE_URL, moshi, servidorSimulado)
+    private val fuenteRemota: FuenteRemotaRecordatorios by lazy { FirestoreFuenteRemota(firestore) }
+
+    // ---------- Coordinación ----------
+    val repositorio: RecordatorioRepository by lazy {
+        RecordatorioRepositoryLocalFirst(
+            dao = baseDeDatos.recordatorioDao(),
+            remoto = fuenteRemota,
+            uidActual = autenticacion::uidActual,
         )
     }
 
-    /** El cambio de adaptador es esta única línea: de memoria a Room + servidor. */
-    val repositorio: RecordatorioRepository by lazy {
-        RecordatorioRepositoryLocalFirst(baseDeDatos.recordatorioDao(), remoto)
+    /** Solo para la prueba de seguridad de la consigna 3. */
+    val pruebaSeguridad: PruebaSeguridad by lazy {
+        PruebaSeguridad(fuenteRemota, autenticacion::uidActual)
+    }
+
+    val gestorSesion: GestorSesion by lazy {
+        GestorSesion(autenticacion, baseDeDatos.recordatorioDao(), preferencias, alcanceApp)
     }
 
     val sincronizador: Sincronizador by lazy {
-        Sincronizador(repositorio, conectividad, alcanceApp)
+        Sincronizador(repositorio, conectividad, gestorSesion.estado, alcanceApp)
     }
 }

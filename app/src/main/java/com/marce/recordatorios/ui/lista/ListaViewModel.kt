@@ -10,10 +10,10 @@ import com.marce.recordatorios.data.ContenedorApp
 import com.marce.recordatorios.data.RecordatorioRepository
 import com.marce.recordatorios.data.ResultadoSync
 import com.marce.recordatorios.data.Sincronizador
+import com.marce.recordatorios.data.auth.EstadoSesion
+import com.marce.recordatorios.data.auth.GestorSesion
 import com.marce.recordatorios.data.preferencias.OrdenListado
 import com.marce.recordatorios.data.preferencias.PreferenciasRepository
-import com.marce.recordatorios.data.remoto.ModoServidor
-import com.marce.recordatorios.data.remoto.ServidorSimulado
 import com.marce.recordatorios.model.Recordatorio
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -35,14 +35,14 @@ sealed interface ContenidoLista {
     data class Error(val mensaje: String) : ContenidoLista
 }
 
-/** El contenido + la información de red y sincronización, que conviven con él. */
 data class ListaUiState(
     val contenido: ContenidoLista = ContenidoLista.Cargando,
     val enLinea: Boolean = true,
     val sincronizando: Boolean = false,
     val cambiosPendientes: Int = 0,
     val mensajeSync: String? = null,
-    val modoServidor: ModoServidor = ModoServidor.NORMAL,
+    val emailUsuario: String? = null,
+    val confirmarCierreSesion: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,11 +51,11 @@ class ListaViewModel(
     preferencias: PreferenciasRepository,
     private val sincronizador: Sincronizador,
     conectividad: ConectividadObserver,
-    private val servidorSimulado: ServidorSimulado?,
+    private val gestorSesion: GestorSesion,
 ) : ViewModel() {
 
     private val reintentos = MutableStateFlow(0)
-    private val modoServidor = MutableStateFlow(servidorSimulado?.modo ?: ModoServidor.NORMAL)
+    private val confirmarCierre = MutableStateFlow(false)
 
     /** Room + preferencias: cada cambio en cualquiera de los dos recalcula la lista. */
     private val contenido: Flow<ContenidoLista> = reintentos
@@ -69,20 +69,26 @@ class ListaViewModel(
         }
         .catch { emit(ContenidoLista.Error("No se pudieron leer los recordatorios guardados.")) }
 
+    private val infoSesion: Flow<Pair<String?, Boolean>> =
+        combine(gestorSesion.estado, confirmarCierre) { sesion, confirmar ->
+            (sesion as? EstadoSesion.Activa)?.email to confirmar
+        }
+
     val uiState: StateFlow<ListaUiState> = combine(
         contenido,
         conectividad.conectado,
         sincronizador.estado,
         repositorio.observarCantidadPendientes(),
-        modoServidor,
-    ) { c, enLinea, sync, pendientes, modo ->
+        infoSesion,
+    ) { c, enLinea, sync, pendientes, (email, confirmar) ->
         ListaUiState(
             contenido = c,
             enLinea = enLinea,
             sincronizando = sync.sincronizando,
             cambiosPendientes = pendientes,
             mensajeSync = sync.ultimoResultado?.aMensaje(),
-            modoServidor = modo,
+            emailUsuario = email,
+            confirmarCierreSesion = confirmar,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListaUiState())
 
@@ -95,10 +101,22 @@ class ListaViewModel(
         reintentos.update { it + 1 }
     }
 
-    fun onModoServidorChange(modo: ModoServidor) {
-        servidorSimulado?.modo = modo
-        modoServidor.value = modo
-        sincronizador.solicitar()
+    /** Si hay cambios sin sincronizar, primero se pide confirmación: se perderían al cerrar sesión. */
+    fun onCerrarSesion() {
+        if (uiState.value.cambiosPendientes > 0) {
+            confirmarCierre.value = true
+        } else {
+            gestorSesion.cerrarSesion()
+        }
+    }
+
+    fun onConfirmarCierreSesion() {
+        confirmarCierre.value = false
+        gestorSesion.cerrarSesion()
+    }
+
+    fun onCancelarCierreSesion() {
+        confirmarCierre.value = false
     }
 
     companion object {
@@ -109,7 +127,7 @@ class ListaViewModel(
                     preferencias = ContenedorApp.preferencias,
                     sincronizador = ContenedorApp.sincronizador,
                     conectividad = ContenedorApp.conectividad,
-                    servidorSimulado = ContenedorApp.servidorSimulado,
+                    gestorSesion = ContenedorApp.gestorSesion,
                 )
             }
         }
@@ -123,9 +141,10 @@ private fun ordenar(lista: List<Recordatorio>, orden: OrdenListado): List<Record
 }
 
 private fun ResultadoSync.aMensaje(): String? = when (this) {
-    ResultadoSync.Exito -> "✓ Datos sincronizados con el servidor"
+    ResultadoSync.Exito -> "✓ Datos sincronizados con la nube"
     ResultadoSync.YaEnCurso -> null
-    ResultadoSync.SinConexion -> "Sin conexión con el servidor · los cambios se enviarán más tarde"
+    ResultadoSync.SinConexion -> "Sin conexión con la nube · los cambios se enviarán más tarde"
+    ResultadoSync.SinSesion -> null
     is ResultadoSync.ErrorReintentable -> "⚠ $mensaje Se reintentará."
     is ResultadoSync.ErrorPermanente -> "✕ $mensaje"
 }

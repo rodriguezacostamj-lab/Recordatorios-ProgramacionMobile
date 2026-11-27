@@ -1,13 +1,16 @@
 package com.marce.recordatorios.data
 
 import android.util.Log
+import com.marce.recordatorios.data.auth.EstadoSesion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -19,12 +22,13 @@ data class EstadoSincronizacion(
 )
 
 /**
- * Decide CUÁNDO sincronizar: al recuperar la red, cuando aparecen cambios pendientes
- * o cuando el usuario lo pide. Varios pedidos simultáneos se agrupan en uno solo.
+ * Decide CUÁNDO sincronizar: al iniciar sesión, al recuperar la red, cuando aparecen
+ * cambios pendientes o cuando el usuario lo pide. Varios pedidos simultáneos se agrupan en uno.
  */
 class Sincronizador(
     private val repositorio: RecordatorioRepository,
     private val conectividad: ConectividadObserver,
+    private val sesion: Flow<EstadoSesion>,
     private val alcance: CoroutineScope,
 ) {
     private val _estado = MutableStateFlow(EstadoSincronizacion())
@@ -37,9 +41,10 @@ class Sincronizador(
 
     fun iniciar() {
         alcance.launch {
-            conectividad.conectado
-                .catch { Log.e("Sync", "Error observando la red", it) }
-                .collect { conectado -> if (conectado) solicitar() }
+            combine(conectividad.conectado, sesion) { conectado, s -> conectado && s is EstadoSesion.Activa }
+                .distinctUntilChanged()
+                .catch { Log.e("Sync", "Error observando red y sesión", it) }
+                .collect { puedeSincronizar -> if (puedeSincronizar) solicitar() }
         }
         alcance.launch {
             repositorio.observarCantidadPendientes()
@@ -83,12 +88,15 @@ class Sincronizador(
         return resultado
     }
 
-    private suspend fun sincronizarSeguro(): ResultadoSync = try {
-        repositorio.sincronizar()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.e("Sync", "Error de almacenamiento durante la sincronización", e)
-        ResultadoSync.ErrorReintentable("No se pudo acceder a los datos guardados.")
+    private suspend fun sincronizarSeguro(): ResultadoSync {
+        if (!conectividad.hayConexion()) return ResultadoSync.SinConexion
+        return try {
+            repositorio.sincronizar()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Sync", "Error de almacenamiento durante la sincronización", e)
+            ResultadoSync.ErrorReintentable("No se pudo acceder a los datos guardados.")
+        }
     }
 }

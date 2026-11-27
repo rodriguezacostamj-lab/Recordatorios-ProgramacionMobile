@@ -4,12 +4,16 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.google.services)
 }
-// Lee la configuración local (no se sube a Git)
-val configLocal = Properties().apply {
-    val archivo = rootProject.file("local.properties")
+
+// Credenciales de firma de la release: se leen de keystore.properties,
+// que NO se sube al repositorio (ver keystore.properties.example).
+val firma = Properties().apply {
+    val archivo = rootProject.file("keystore.properties")
     if (archivo.exists()) archivo.inputStream().use { load(it) }
 }
+
 android {
     namespace = "com.marce.recordatorios"
     compileSdk {
@@ -20,27 +24,36 @@ android {
         applicationId = "com.marce.recordatorios"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
-
-        buildConfigField(
-            "String", "API_BASE_URL",
-            "\"${configLocal.getProperty("api.baseUrl", "https://api.recordatorios.simulado/")}\"",
-        )
-        buildConfigField(
-            "boolean", "API_SIMULADA",
-            configLocal.getProperty("api.simulada", "true"),
-        )
+        // Versión candidata entregada a testers
+        versionCode = 4
+        versionName = "1.0.0-rc1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            if (firma.isNotEmpty()) {
+                storeFile = file(firma.getProperty("storeFile"))
+                storePassword = firma.getProperty("storePassword")
+                keyAlias = firma.getProperty("keyAlias")
+                keyPassword = firma.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Desarrollo: otro paquete y otro nombre, se instala al lado de la release
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
@@ -49,7 +62,6 @@ android {
     }
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 }
 
@@ -65,6 +77,19 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+
+    // Persistencia local
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.datastore.preferences)
+
+    // Firebase (Backend as a Service)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.kotlinx.coroutines.play.services)
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -72,15 +97,4 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    // Persistencia local
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.datastore.preferences)
-
-// Servicio remoto
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.converter.moshi)
-    implementation(libs.okhttp)
-    implementation(libs.moshi.kotlin)
 }

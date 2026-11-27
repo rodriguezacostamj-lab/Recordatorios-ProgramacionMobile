@@ -24,13 +24,16 @@ private object Claves {
     val TEMA = stringPreferencesKey("tema")
     val MOSTRAR_COMPLETADOS = booleanPreferencesKey("mostrar_completados")
     val ORDEN = stringPreferencesKey("orden_listado")
+
+    /** uid dueño de los datos guardados en Room. Es un identificador, no una credencial. */
+    val UID_DATOS_LOCALES = stringPreferencesKey("uid_datos_locales")
 }
 
 class PreferenciasRepository(
     private val dataStore: DataStore<Preferences>,
 ) {
 
-    val preferencias: Flow<Preferencias> = dataStore.data
+    private val datos: Flow<Preferences> = dataStore.data
         .catch { error ->
             // Error de lectura recuperable → se continúa con valores predeterminados
             if (error is IOException) {
@@ -40,13 +43,16 @@ class PreferenciasRepository(
                 throw error
             }
         }
-        .map { valores ->
-            Preferencias(
-                tema = convertir(valores[Claves.TEMA], Tema.SISTEMA),
-                mostrarCompletados = valores[Claves.MOSTRAR_COMPLETADOS] ?: true,
-                orden = convertir(valores[Claves.ORDEN], OrdenListado.PRIORIDAD),
-            )
-        }
+
+    val preferencias: Flow<Preferencias> = datos.map { valores ->
+        Preferencias(
+            tema = convertir(valores[Claves.TEMA], Tema.SISTEMA),
+            mostrarCompletados = valores[Claves.MOSTRAR_COMPLETADOS] ?: true,
+            orden = convertir(valores[Claves.ORDEN], OrdenListado.PRIORIDAD),
+        )
+    }
+
+    val uidDatosLocales: Flow<String?> = datos.map { it[Claves.UID_DATOS_LOCALES] }
 
     suspend fun cambiarTema(tema: Tema) {
         dataStore.edit { it[Claves.TEMA] = tema.name }
@@ -60,13 +66,19 @@ class PreferenciasRepository(
         dataStore.edit { it[Claves.ORDEN] = orden.name }
     }
 
+    suspend fun guardarUidDatosLocales(uid: String?) {
+        dataStore.edit {
+            if (uid == null) it.remove(Claves.UID_DATOS_LOCALES) else it[Claves.UID_DATOS_LOCALES] = uid
+        }
+    }
 
+    /** Solo para la prueba de la consigna: guarda un valor que no es ninguna opción válida. */
     suspend fun guardarOrdenInvalido() {
         dataStore.edit { it[Claves.ORDEN] = "ORDEN_INEXISTENTE" }
     }
 }
 
-
+/** Convierte el texto guardado en un enum. Si no existe o es desconocido, usa el predeterminado. */
 private inline fun <reified T : Enum<T>> convertir(valor: String?, predeterminado: T): T {
     if (valor == null) return predeterminado
     val encontrado = enumValues<T>().firstOrNull { it.name == valor }

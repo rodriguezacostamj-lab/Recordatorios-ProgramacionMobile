@@ -1,0 +1,4 @@
+<resources>
+    <!-- Solo en la variante debug: permite distinguirla de la release en el teléfono -->
+    <string name="app_name">Recordatorios (debug)</string>
+</resources>
