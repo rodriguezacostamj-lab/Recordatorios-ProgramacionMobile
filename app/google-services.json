@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "760188576026",
+    "project_id": "recordatorios-app-36be7",
+    "storage_bucket": "recordatorios-app-36be7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:760188576026:android:d6a30b93fc6557e1ddcca3",
+        "android_client_info": {
+          "package_name": "com.marce.recordatorios"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3T-Lz9HJ5KBMrwt4fyCvzimgQzXQzsn8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:760188576026:android:ffdc342c1371445bddcca3",
+        "android_client_info": {
+          "package_name": "com.marce.recordatorios.debug"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3T-Lz9HJ5KBMrwt4fyCvzimgQzXQzsn8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
