@@ -13,6 +13,8 @@
 | versionCode | `4` |
 | versionName | `1.0.0-rc1` (versión candidata para testers) |
 | SDK | compileSdk 37 · targetSdk 37 · minSdk 26 |
+| Variante de los artefactos | `release` (build type release, firmado con la clave `recordatorios`) |
+| Fecha de generación | 27/11/2026 |
 | Artefactos | `app-release.apk` (firmado) y `app-release.aab` |
 | Commit de los artefactos | `5fb046b` en `master`. Los commits posteriores solo agregan esta documentación y las capturas, no modifican código |
 | Dispositivo de prueba | Emulador *Medium Phone API 37.0* (Android 17, arm64-v8a) |
@@ -75,14 +77,14 @@ La autorización la aplica el servidor: aunque alguien modifique la app, no pued
 
 ## 4. Escenarios de sincronización
 
-| # | Escenario | Resultado | Evidencia |
-|---|---|---|---|
-| B1 | Creación con conexión | Se crea en Room y aparece en Firestore con el mismo id | [app](evidencias/B1_creacion_app.png) · [Firestore](evidencias/B1_creacion_firestore.png) |
-| B2 | Modificación (marcar como completado) | Se actualiza en pantalla y en Firestore (`completado: true`) | [captura](evidencias/B3_sin_conexion_pendiente.png) ("Comprar Pan") |
-| B3 | Creación sin conexión (modo avión) | Aparece al instante como "Pendiente de sincronizar", con el aviso "Sin conexión" | [captura](evidencias/B3_sin_conexion_pendiente.png) |
-| B4 | Recuperación de la red | Se sincroniza sin intervención y pasa a "Sincronizado" | [app](evidencias/B4_reconexion_sincronizado.png) |
-| B5 | Reintento sin duplicación (creado sin red y "Sincronizar" varias veces) | Un único documento por recordatorio | [Firestore](evidencias/B4_B5_firestore_sin_duplicados.png) |
-| B6 | Recuperación en otro dispositivo (cerrar sesión borra Room; al volver a entrar se descargan) | Los 4 recordatorios se recuperan desde la nube | [captura](evidencias/B6_recuperacion_desde_la_nube.png) |
+| # | Escenario | Room (dispositivo) | Firestore (nube) | Lo que ve la persona usuaria | Evidencia |
+|---|---|---|---|---|---|
+| B1 | Creación con conexión | Se inserta con un UUID nuevo y estado `PENDIENTE`; al confirmarse pasa a `SINCRONIZADO` | Se crea `users/{uid}/reminders/{id}` con el mismo UUID | La tarjeta aparece al instante con "⏳ Pendiente" y en segundos pasa a "✓ Sincronizado" | [app](evidencias/B1_creacion_app.png) · [Firestore](evidencias/B1_creacion_firestore.png) |
+| B2 | Modificación de un registro existente (marcar como completado) | Se actualiza `completado` y queda `PENDIENTE`, luego `SINCRONIZADO` | El mismo documento pasa a `completado: true` (no se crea otro) | El título se tacha y la etiqueta cambia a "Completado" | [captura](evidencias/B3_sin_conexion_pendiente.png) ("Comprar Pan") |
+| B3 | Operación sin conexión (modo avión) | Se guarda con estado `PENDIENTE`; el contador de pendientes sube a 1 | No recibe nada | Ve el recordatorio al instante, el aviso "Sin conexión" y "1 cambio pendiente" | [captura](evidencias/B3_sin_conexion_pendiente.png) |
+| B4 | Recuperación de la red | El `Sincronizador` detecta la red, envía el pendiente y lo marca `SINCRONIZADO` | Aparece el documento nuevo | Sin tocar nada, la tarjeta pasa a "✓ Sincronizado" y el aviso a "Datos sincronizados" | [app](evidencias/B4_reconexion_sincronizado.png) |
+| B5 | Reintento sin duplicación (creado sin red y "Sincronizar" varias veces) | Un solo registro; los pedidos simultáneos se agrupan y el `Mutex` impide dos sincronizaciones a la vez | Un único documento por recordatorio, porque `set()` sobre el mismo id reemplaza | Ve el recordatorio una sola vez | [Firestore](evidencias/B4_B5_firestore_sin_duplicados.png) |
+| B6 | Recuperación de información en otro dispositivo (al cerrar sesión se borra Room, igual que un dispositivo nuevo) | Vacío al iniciar sesión; se completa con la descarga | Sin cambios: es la fuente de la recuperación | Los 4 recordatorios reaparecen tras unos segundos | [captura](evidencias/B6_recuperacion_desde_la_nube.png) |
 
 ## 5. Autenticación y seguridad
 
@@ -104,6 +106,7 @@ La autorización la aplica el servidor: aunque alguien modifique la app, no pued
 | Firma | APK firmado con la clave `recordatorios` (keystore fuera del repositorio) |
 | Instalación del APK en el emulador | Instalado como `com.marce.recordatorios`, junto a la variante debug |
 | Prueba funcional del APK | Inicio de sesión, descarga desde Firestore y sincronización correctas ([captura](evidencias/R1_release_firmada_funcionando.png)) |
+| Pruebas finales sobre el artefacto instalado | Inicio de sesión con `usuarioa`, recuperación de sus 4 recordatorios desde la nube, sincronización ("Datos sincronizados con la nube") y estados correctos en cada tarjeta |
 
 **Problemas detectados durante la validación y su corrección:**
 
